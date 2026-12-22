@@ -15,11 +15,11 @@ android {
     }
 
     signingConfigs {
-        release {
-            storeFile file("obratnyput-release.jks")
-            storePassword "obratnyput"
-            keyAlias "obratnyput"
-            keyPassword "obratnyput"
+        create("release") {
+            storeFile = file("obratnyput-release.jks")
+            storePassword = System.getenv("KEYSTORE_PASS") ?: "pavel2026"
+            keyAlias = System.getenv("KEY_ALIAS") ?: "obratnyput"
+            keyPassword = System.getenv("KEY_PASS") ?: "pavel2026"
         }
     }
 
