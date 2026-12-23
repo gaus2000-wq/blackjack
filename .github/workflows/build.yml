@@ -37,4 +37,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Blackjack-v1.0-release
-          path: app/build/outputs/apk/release/app-release.apk
+          path: app/build/outputs/apk/release/blackjack-v1.1.apk
