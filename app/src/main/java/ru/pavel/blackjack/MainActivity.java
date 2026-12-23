@@ -9,7 +9,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
@@ -43,6 +42,7 @@ public class MainActivity extends AppCompatActivity {
     private int currentBet = 50;
     private boolean roundActive = false;
     private boolean dealerHoleHidden = false;
+    private boolean insurancePending = false;
 
     private TextView tvBalance;
     private TextView tvBet;
@@ -54,6 +54,8 @@ public class MainActivity extends AppCompatActivity {
 
     private LinearLayout bettingPanel;
     private LinearLayout actionPanel;
+    private LinearLayout insurancePanel;
+    private Button btnTakeInsurance;
     private Button btnDouble;
     private Button btnRefill;
 
@@ -139,15 +141,15 @@ public class MainActivity extends AppCompatActivity {
         root.addView(tvDealerScore);
 
         dealerCardsRow = createCardRow();
-        root.addView(wrapCardScroll(dealerCardsRow), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(138)));
+        root.addView(dealerCardsRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(136)));
 
         tvStatus = new TextView(this);
         tvStatus.setTextColor(Color.parseColor("#FFF8E1"));
-        tvStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        tvStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         tvStatus.setTypeface(null, Typeface.BOLD);
         tvStatus.setGravity(Gravity.CENTER);
-        tvStatus.setPadding(dp(8), dp(12), dp(8), dp(12));
+        tvStatus.setPadding(dp(8), dp(10), dp(8), dp(10));
         GradientDrawable statusBg = new GradientDrawable();
         statusBg.setColor(Color.parseColor("#145A32"));
         statusBg.setCornerRadius(dp(10));
@@ -155,14 +157,14 @@ public class MainActivity extends AppCompatActivity {
         tvStatus.setBackground(statusBg);
         LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        statusLp.setMargins(0, dp(10), 0, dp(10));
+        statusLp.setMargins(0, dp(8), 0, dp(8));
         root.addView(tvStatus, statusLp);
 		tvPlayerScore = createSectionLabel("Игрок");
         root.addView(tvPlayerScore);
 
         playerCardsRow = createCardRow();
-        root.addView(wrapCardScroll(playerCardsRow), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(138)));
+        root.addView(playerCardsRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(136)));
 
         View spacer = new View(this);
         root.addView(spacer, new LinearLayout.LayoutParams(
@@ -176,6 +178,7 @@ public class MainActivity extends AppCompatActivity {
         tvBet.setPadding(0, dp(4), 0, dp(8));
         root.addView(tvBet);
 
+        // Панель ставок
         bettingPanel = new LinearLayout(this);
         bettingPanel.setOrientation(LinearLayout.VERTICAL);
 
@@ -208,6 +211,22 @@ public class MainActivity extends AppCompatActivity {
 
         root.addView(bettingPanel);
 
+        // Панель страховки от туза дилера
+        insurancePanel = new LinearLayout(this);
+        insurancePanel.setOrientation(LinearLayout.HORIZONTAL);
+        insurancePanel.setGravity(Gravity.CENTER);
+
+        btnTakeInsurance = createActionButton("СТРАХОВКА", "#0277BD", Color.WHITE, () -> resolveInsurance(true));
+        Button btnSkipInsurance = createActionButton("БЕЗ СТРАХОВКИ", "#546E7A", Color.WHITE, () -> resolveInsurance(false));
+
+        LinearLayout.LayoutParams insLp = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        insLp.setMargins(dp(4), 0, dp(4), 0);
+        insurancePanel.addView(btnTakeInsurance, insLp);
+        insurancePanel.addView(btnSkipInsurance, insLp);
+
+        root.addView(insurancePanel);
+
+        // Панель хода
         actionPanel = new LinearLayout(this);
         actionPanel.setOrientation(LinearLayout.HORIZONTAL);
         actionPanel.setGravity(Gravity.CENTER);
@@ -235,7 +254,7 @@ public class MainActivity extends AppCompatActivity {
         setContentView(root);
         tvStatus.setText("Выбери ставку и нажми «Сдать карты»");
     }
-	private void addBet(int amount) {
+	 private void addBet(int amount) {
         if (roundActive) return;
         if (currentBet + amount <= balance) {
             currentBet += amount;
@@ -274,32 +293,79 @@ public class MainActivity extends AppCompatActivity {
 
         roundActive = true;
         dealerHoleHidden = true;
+        insurancePending = false;
 
         boolean playerBJ = isNaturalBlackjack(playerHand);
         boolean dealerBJ = isNaturalBlackjack(dealerHand);
 
+        // Если у дилера открыт Туз и у игрока нет Блэкджека — предлагаем страховку
+        int insCost = currentBet / 2;
+        if (dealerHand.get(0).rank == 14 && !playerBJ && insCost > 0 && balance >= insCost) {
+            insurancePending = true;
+            btnTakeInsurance.setText("СТРАХОВКА (" + insCost + ")");
+            tvStatus.setText("У дилера Туз! Застраховать от Блэкджека?");
+            updateUI();
+            return;
+        }
+
         if (playerBJ || dealerBJ) {
-            dealerHoleHidden = false;
-            roundActive = false;
-            if (playerBJ && dealerBJ) {
-                balance += currentBet;
-                tvStatus.setText("Оба с Блэкджеком! Ничья (возврат ставки)");
-            } else if (playerBJ) {
-                int win = (int) (currentBet * 2.5);
-                balance += win;
-                tvStatus.setText("БЛЭКДЖЕК! Выплата 3:2 (+" + (win - currentBet) + ")");
-            } else {
-                tvStatus.setText("У дилера Блэкджек. Ставка ушла");
-            }
-            saveBalance();
+            finishImmediateBlackjacks(playerBJ, dealerBJ);
         } else {
             tvStatus.setText("Твой ход: добирай или останавливайся");
         }
         updateUI();
     }
 
-    private void playerHit() {
-        if (!roundActive) return;
+    private void resolveInsurance(boolean take) {
+        if (!insurancePending) return;
+        insurancePending = false;
+
+        int insCost = currentBet / 2;
+        if (take && balance >= insCost) {
+            balance -= insCost;
+            saveBalance();
+        } else {
+            take = false;
+        }
+
+        boolean dealerBJ = isNaturalBlackjack(dealerHand);
+        if (dealerBJ) {
+            dealerHoleHidden = false;
+            roundActive = false;
+            if (take) {
+                balance += insCost * 3; // возврат страховки + выплата 2:1
+                tvStatus.setText("У дилера Блэкджек! Страховка спасла банк");
+            } else {
+                tvStatus.setText("У дилера Блэкджек. Ставка ушла");
+            }
+            saveBalance();
+        } else {
+            if (take) {
+                tvStatus.setText("Блэкджека нет (страховка сгорела). Твой ход!");
+            } else {
+                tvStatus.setText("Блэкджека у дилера нет. Твой ход!");
+            }
+        }
+        updateUI();
+    }
+
+    private void finishImmediateBlackjacks(boolean playerBJ, boolean dealerBJ) {
+        dealerHoleHidden = false;
+        roundActive = false;
+        if (playerBJ && dealerBJ) {
+            balance += currentBet;
+            tvStatus.setText("Оба с Блэкджеком! Ничья (возврат ставки)");
+        } else if (playerBJ) {
+            int win = (int) (currentBet * 2.5);
+            balance += win;
+            tvStatus.setText("БЛЭКДЖЕК! Выплата 3:2 (+" + (win - currentBet) + ")");
+        } else {
+            tvStatus.setText("У дилера Блэкджек. Ставка ушла");
+        }
+        saveBalance();
+    }
+	private void playerHit() {
+        if (!roundActive || insurancePending) return;
         playerHand.add(drawCard());
         int score = calculateScore(playerHand);
         if (score > 21) {
@@ -315,7 +381,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void playerDouble() {
-        if (!roundActive || playerHand.size() != 2 || balance < currentBet) return;
+        if (!roundActive || insurancePending || playerHand.size() != 2 || balance < currentBet) return;
         balance -= currentBet;
         currentBet *= 2;
         saveBalance();
@@ -331,8 +397,9 @@ public class MainActivity extends AppCompatActivity {
             playerStand();
         }
     }
-	private void playerStand() {
-        if (!roundActive) return;
+
+    private void playerStand() {
+        if (!roundActive || insurancePending) return;
         dealerHoleHidden = false;
         roundActive = false;
 
@@ -371,17 +438,8 @@ public class MainActivity extends AppCompatActivity {
         tvBalance.setText("Банк: " + balance);
         tvBet.setText("Ставка: " + currentBet);
 
-        dealerCardsRow.removeAllViews();
-        for (int i = 0; i < dealerHand.size(); i++) {
-            Card c = dealerHand.get(i);
-            boolean faceUp = !(i == 1 && dealerHoleHidden);
-            dealerCardsRow.addView(createCardView(c, faceUp));
-        }
-
-        playerCardsRow.removeAllViews();
-        for (Card c : playerHand) {
-            playerCardsRow.addView(createCardView(c, true));
-        }
+        renderHand(dealerCardsRow, dealerHand, true);
+        renderHand(playerCardsRow, playerHand, false);
 
         if (dealerHand.isEmpty()) {
             tvDealerScore.setText("Дилер");
@@ -398,9 +456,10 @@ public class MainActivity extends AppCompatActivity {
         }
 
         bettingPanel.setVisibility(roundActive ? View.GONE : View.VISIBLE);
-        actionPanel.setVisibility(roundActive ? View.VISIBLE : View.GONE);
+        insurancePanel.setVisibility((roundActive && insurancePending) ? View.VISIBLE : View.GONE);
+        actionPanel.setVisibility((roundActive && !insurancePending) ? View.VISIBLE : View.GONE);
 
-        if (roundActive) {
+        if (roundActive && !insurancePending) {
             boolean canDouble = (playerHand.size() == 2) && (balance >= currentBet);
             btnDouble.setEnabled(canDouble);
             btnDouble.setAlpha(canDouble ? 1.0f : 0.4f);
@@ -409,12 +468,25 @@ public class MainActivity extends AppCompatActivity {
         btnRefill.setVisibility((!roundActive && balance < 50) ? View.VISIBLE : View.GONE);
     }
 
-    private CardView createCardView(Card card, boolean faceUp) {
-        CardView view = new CardView(this, card.suit, card.rank, faceUp);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(86), dp(126));
-        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
-        view.setLayoutParams(lp);
-        return view;
+    private void renderHand(LinearLayout row, List<Card> hand, boolean isDealer) {
+        row.removeAllViews();
+        int count = hand.size();
+        // Веерный нахлёст: чем больше карт, тем плотнее ложатся, чтобы номинал слева оставался виден
+        int overlap = 0;
+        if (count == 4) overlap = -dp(22);
+        else if (count == 5) overlap = -dp(36);
+        else if (count >= 6) overlap = -dp(46);
+
+        for (int i = 0; i < count; i++) {
+            Card c = hand.get(i);
+            boolean faceUp = !(isDealer && i == 1 && dealerHoleHidden);
+            CardView view = new CardView(this, c.suit, c.rank, faceUp);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(84), dp(124));
+            int leftMargin = (i == 0) ? dp(2) : (overlap < 0 ? overlap : dp(6));
+            lp.setMargins(leftMargin, dp(4), dp(2), dp(4));
+            view.setLayoutParams(lp);
+            row.addView(view);
+        }
     }
 
     private TextView createSectionLabel(String text) {
@@ -423,7 +495,7 @@ public class MainActivity extends AppCompatActivity {
         tv.setTextColor(Color.parseColor("#C8E6C9"));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         tv.setTypeface(null, Typeface.BOLD);
-        tv.setPadding(dp(4), dp(8), dp(4), dp(4));
+        tv.setPadding(dp(4), dp(6), dp(4), dp(4));
         return tv;
     }
 
@@ -431,14 +503,8 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
         return row;
-    }
-
-    private HorizontalScrollView wrapCardScroll(LinearLayout row) {
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.addView(row);
-        return scroll;
     }
 
     private Button createChipButton(String text, String hexColor, Runnable action) {
