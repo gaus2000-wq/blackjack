@@ -406,14 +406,22 @@ public class MainActivity extends AppCompatActivity {
             dealerHoleHidden = false;
             roundActive = false;
             tvStatus.setText("Удвоение и перебор (" + score + ")");
+            currentBet /= 2;
+            if (currentBet > balance && balance > 0) {
+                currentBet = balance;
+            }
             recordRoundStats();
             updateUI();
         } else {
-            playerStand();
+            playerStand(true);
         }
     }
 
     private void playerStand() {
+        playerStand(false);
+    }
+
+    private void playerStand(boolean doubled) {
         if (!roundActive || insurancePending) return;
         dealerHoleHidden = false;
         roundActive = false;
@@ -438,6 +446,9 @@ public class MainActivity extends AppCompatActivity {
             tvStatus.setText("Ровно (" + pScore + " : " + dScore + "). Ничья, ставка возвращена");
         }
 
+        if (doubled) {
+            currentBet /= 2;
+        }
         if (currentBet > balance && balance > 0) {
             currentBet = balance;
         }
